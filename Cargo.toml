@@ -1,0 +1,21 @@
+[package]
+name = "umlscope"
+version = "1.0.0"
+edition = "2021"
+description = "Scan a source tree (C++ today, Java next) and render an interactive UML class diagram"
+license = "MIT"
+
+# Intentionally zero dependencies: builds offline, one static binary.
+
+[lib]
+name = "umlscope"
+path = "src/lib.rs"
+
+[[bin]]
+name = "umlscope"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
