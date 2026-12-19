@@ -1,0 +1,18 @@
+[package]
+name = "umlscope-desktop"
+version = "1.0.0"
+edition = "2021"
+description = "UMLScope in a native window (OS webview via wry + tao)"
+
+[dependencies]
+umlscope = { path = ".." }
+wry = "0.57"
+tao = "0.35"
+
+# Standalone on purpose: the root `umlscope` crate keeps zero dependencies and
+# builds offline; only this crate needs crates.io.
+[workspace]
+
+[profile.release]
+lto = true
+strip = true
