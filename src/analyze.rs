@@ -17,10 +17,10 @@ const WEAK_OWNERS: &[&str] = &["shared_ptr", "weak_ptr", "intrusive_ptr", "obser
 
 pub fn build(classes: Vec<Class>) -> Diagram {
     // 1. dedupe by qualified name, keeping the richer definition
-    let mut by_q: HashMap<String, usize> = HashMap::new();
+    let mut by_q: HashMap<(Lang, String), usize> = HashMap::new();
     let mut list: Vec<Class> = Vec::new();
     for c in classes {
-        match by_q.get(&c.qname) {
+        match by_q.get(&(c.lang, c.qname.clone())) {
             Some(&i) => {
                 let weight = |c: &Class| c.fields.len() + c.methods.len() + c.enumerators.len();
                 if weight(&c) > weight(&list[i]) {
@@ -28,7 +28,7 @@ pub fn build(classes: Vec<Class>) -> Diagram {
                 }
             }
             None => {
-                by_q.insert(c.qname.clone(), list.len());
+                by_q.insert((c.lang, c.qname.clone()), list.len());
                 list.push(c);
             }
         }
@@ -52,15 +52,17 @@ pub fn build(classes: Vec<Class>) -> Diagram {
     }
 
     let mut index: HashMap<String, Vec<usize>> = HashMap::new();
-    let mut by_q: HashMap<String, usize> = HashMap::new();
+    let mut by_q: HashMap<(Lang, String), usize> = HashMap::new();
     for (i, c) in list.iter().enumerate() {
         index.entry(c.name.clone()).or_default().push(i);
-        by_q.insert(c.qname.clone(), i);
+        by_q.insert((c.lang, c.qname.clone()), i);
     }
     let resolver = Resolver { index, by_q };
 
     let mut relations: Vec<Relation> = Vec::new();
-    let mut strong: BTreeMap<(usize, usize), (RelKind, Vec<String>, String)> = BTreeMap::new();
+    // one entry per (owner, target, kind), so a pointer never merges into a composition
+    let mut strong: BTreeMap<(usize, usize, u8), (RelKind, Vec<String>, String)> = BTreeMap::new();
+    let mut linked: HashSet<(usize, usize)> = HashSet::new();
     let mut deps: BTreeMap<(usize, usize), ()> = BTreeMap::new();
     let mut seen_inherit: HashSet<(usize, usize)> = HashSet::new();
     let mut externals: Vec<Class> = Vec::new();
@@ -101,7 +103,7 @@ pub fn build(classes: Vec<Class>) -> Diagram {
 
         // nesting
         if let Some(p) = &c.parent {
-            if let Some(&pi) = resolver.by_q.get(p) {
+            if let Some(&pi) = resolver.by_q.get(&(c.lang, p.clone())) {
                 relations.push(Relation {
                     from: pi,
                     to: ci,
@@ -126,11 +128,9 @@ pub fn build(classes: Vec<Class>) -> Diagram {
                     .map_or(false, |e| resolver.resolve(e, &c, &list).is_some());
                 let kind = if under_user_tpl { RelKind::Association } else { kind0 };
                 if let Some(t) = resolver.resolve(&id, &c, &list) {
-                    let e = strong.entry((ci, t)).or_insert((kind, vec![], mult.clone()));
-                    if rank(kind) > rank(e.0) {
-                        e.0 = kind;
-                    }
-                    if e.1.len() < 3 && !e.1.contains(&f.name) {
+                    linked.insert((ci, t));
+                    let e = strong.entry((ci, t, rank(kind))).or_insert((kind, vec![], mult.clone()));
+                    if !e.1.contains(&f.name) {
                         e.1.push(f.name.clone());
                     }
                     if e.2.is_empty() {
@@ -159,7 +159,7 @@ pub fn build(classes: Vec<Class>) -> Diagram {
         }
     }
 
-    for ((from, to), (kind, labels, mult)) in strong.iter() {
+    for ((from, to, _), (kind, labels, mult)) in strong.iter() {
         relations.push(Relation {
             from: *from,
             to: *to,
@@ -169,7 +169,7 @@ pub fn build(classes: Vec<Class>) -> Diagram {
         });
     }
     for ((from, to), _) in deps.iter() {
-        let has_other = strong.contains_key(&(*from, *to))
+        let has_other = linked.contains(&(*from, *to))
             || seen_inherit.contains(&(*from, *to))
             || seen_inherit.contains(&(*to, *from));
         if !has_other {
@@ -201,7 +201,7 @@ fn field_relation(lang: Lang, f: &Field) -> (RelKind, String) {
     let ty = f.ty.as_str();
     let ids = idents(ty);
     let last = |s: &String| s.rsplit(|c| c == ':' || c == '.').next().unwrap_or(s).to_string();
-    let container = ids.iter().any(|i| CONTAINERS.contains(&last(i).as_str())) || ty.contains('[') || ty.ends_with("...");
+    let container = ids.iter().any(|i| CONTAINERS.contains(&last(i).as_str())) || ty.contains("[]") || ty.ends_with("...");
     let mult = if container { "*".to_string() } else { String::new() };
     if lang != Lang::Cpp {
         // Reference languages have no pointer/value split: ownership comes from the
@@ -287,7 +287,7 @@ pub fn idents_ctx(ty: &str) -> Vec<(String, Option<String>)> {
 
 struct Resolver {
     index: HashMap<String, Vec<usize>>,
-    by_q: HashMap<String, usize>,
+    by_q: HashMap<(Lang, String), usize>,
 }
 
 fn segs(s: &str) -> Vec<&str> {
@@ -303,7 +303,7 @@ impl Resolver {
         if FOREIGN.iter().any(|p| name.starts_with(p)) {
             return None;
         }
-        if let Some(&i) = self.by_q.get(name) {
+        if let Some(&i) = self.by_q.get(&(from.lang, name.to_string())) {
             return Some(i);
         }
         let want = segs(name);
@@ -312,6 +312,9 @@ impl Resolver {
         let from_segs = segs(&from.qname);
         let mut best: Option<(usize, usize)> = None;
         for &c in cands {
+            if classes[c].lang != from.lang {
+                continue;
+            }
             let qs = segs(&classes[c].qname);
             if want.len() > 1 && !qs.ends_with(&want) {
                 continue;
