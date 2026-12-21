@@ -145,7 +145,7 @@ fn logical_lines(src: &str) -> Vec<Line> {
 // ───────────────────────── string helpers ─────────────────────────
 
 fn ident_prefix(s: &str) -> &str {
-    let end = s.char_indices().find(|&(k, c)| !(c.is_alphanumeric() || c == '_' || (k > 0 && false))).map_or(s.len(), |(k, _)| k);
+    let end = s.char_indices().find(|&(_, c)| !(c.is_alphanumeric() || c == '_')).map_or(s.len(), |(k, _)| k);
     if s[..end].chars().next().map_or(false, |c| c.is_ascii_digit()) {
         ""
     } else {

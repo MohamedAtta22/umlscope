@@ -1,14 +1,9 @@
 use std::path::Path;
 use umlscope::model::{Kind, RelKind};
 
-fn sample_with(backend: umlscope::Backend) -> umlscope::Output {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/cpp_sample");
-    umlscope::generate_with(&root, &umlscope::Options { dependencies: true, backend }).expect("scan sample")
-}
-
-/// Deterministic: always the built-in parser.
 fn sample() -> umlscope::Output {
-    sample_with(umlscope::Backend::Builtin)
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/cpp_sample");
+    umlscope::generate(&root, true).expect("scan sample")
 }
 
 fn has_rel(o: &umlscope::Output, from: &str, to: &str, kind: RelKind) -> bool {
@@ -111,43 +106,9 @@ fn empty_directory_yields_empty_diagram() {
     std::fs::remove_dir_all(&d).ok();
 }
 
-/// Both backends must agree on the sample. Skipped when libclang isn't installed.
-#[test]
-fn clang_backend_matches_builtin_when_available() {
-    let Ok(lib) = umlscope::parser::clang::Lib::get() else {
-        eprintln!("libclang not available; skipping");
-        return;
-    };
-    let summarize = |o: &umlscope::Output| {
-        let d = &o.diagram;
-        let mut v: Vec<String> = d
-            .classes
-            .iter()
-            .map(|c| format!("C {} {} bases={:?} f={} m={}", c.qname, c.kind.name(), c.bases.iter().map(|b| &b.name).collect::<Vec<_>>(), c.fields.len(), c.methods.len()))
-            .collect();
-        v.extend(d.relations.iter().map(|r| format!("R {}-{}->{} {}", d.classes[r.from].qname, r.kind.name(), d.classes[r.to].qname, r.label)));
-        v.sort();
-        v
-    };
-    let clang = sample_with(umlscope::Backend::Clang);
-    assert!(clang.diagram.backend.starts_with("clang"), "backend was {}", clang.diagram.backend);
-    assert!(clang.diagram.backend.contains(&lib.version));
-    assert_eq!(summarize(&sample()), summarize(&clang));
-}
-
-#[test]
-fn forced_clang_errors_cleanly_when_unavailable() {
-    if umlscope::parser::clang::Lib::get().is_ok() {
-        return; // only meaningful on machines without libclang
-    }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/cpp_sample");
-    let r = umlscope::generate_with(&root, &umlscope::Options { dependencies: true, backend: umlscope::Backend::Clang });
-    assert!(r.is_err());
-}
-
 fn gen(dir: &str) -> umlscope::model::Diagram {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(dir);
-    umlscope::generate_with(&root, &umlscope::Options { dependencies: true, backend: umlscope::Backend::Builtin }).unwrap().diagram
+    umlscope::generate(&root, true).unwrap().diagram
 }
 
 fn rel_in(d: &umlscope::model::Diagram, from: &str, to: &str, k: umlscope::model::RelKind) -> bool {
@@ -191,7 +152,7 @@ fn python_sample_relations() {
 #[test]
 fn mixed_language_tree_is_scanned_together() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
-    let d = umlscope::generate_with(&root, &umlscope::Options { dependencies: true, backend: umlscope::Backend::Builtin }).unwrap().diagram;
+    let d = umlscope::generate(&root, true).unwrap().diagram;
     use umlscope::model::Lang::*;
     for l in [Cpp, Java, Python] {
         assert!(d.classes.iter().any(|c| c.lang == l), "missing {l:?}");

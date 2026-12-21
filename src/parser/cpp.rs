@@ -17,9 +17,6 @@ impl LanguageParser for CppParser {
             "ixx",
         ]
     }
-    fn clang_capable(&self) -> bool {
-        true
-    }
     fn parse(&self, source: &str, file: &str) -> Vec<Class> {
         let toks = tokenize(source);
         let mut p = Parser {
