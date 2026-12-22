@@ -650,13 +650,7 @@ addEventListener('keydown', e => {
 
 /* ───────── boot ───────── */
 initGeo();
-/* heartbeat (lets the desktop launcher quit when the window is gone) and token-free URL */
-const ping = () => fetch('/api/ping', { headers: HDR }).catch(() => {});
-ping(); setInterval(ping, 10000);
-try { const u = new URL(location.href); if (u.searchParams.has('t')) { u.searchParams.delete('t'); history.replaceState(null, '', u); } } catch {}
-const qp = new URLSearchParams(location.search).get('path') || store.get('lastPath', '');
-if (qp) { $('#path').value = qp; if (new URLSearchParams(location.search).get('path')) scan(qp); }
-window.__umlscope = { S, scan, select, fit };
+window.__umlscope = { S, load, select, fit };
 })();
 </script>
 </body>
