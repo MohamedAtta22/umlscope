@@ -1,0 +1,29 @@
+name: Class design diff
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  diff:
+    # pull requests from forks get a read-only token and cannot be commented on
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # in another repository, replace with: cargo install --git <umlscope repository URL>
+      - run: cargo install --path .
+      - name: Compare with the base branch
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git worktree add "$RUNNER_TEMP/base" "$(git merge-base "$BASE" HEAD)"
+          umlscope diff "$RUNNER_TEMP/base" . > "$RUNNER_TEMP/design.md"
+      - name: Comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr comment "$PR" --body-file "$RUNNER_TEMP/design.md"

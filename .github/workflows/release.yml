@@ -1,0 +1,35 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: gh release create "$GITHUB_REF_NAME" --generate-notes --draft
+
+  build:
+    needs: create
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, name: umlscope-linux-x64, bin: umlscope }
+          - { os: macos-latest, name: umlscope-macos-arm64, bin: umlscope }
+          - { os: windows-latest, name: umlscope-windows-x64.exe, bin: umlscope.exe }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release
+      - name: Upload
+        shell: bash
+        run: |
+          cp "target/release/${{ matrix.bin }}" "${{ matrix.name }}"
+          gh release upload "$GITHUB_REF_NAME" "${{ matrix.name }}"
