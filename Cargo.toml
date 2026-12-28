@@ -2,8 +2,9 @@
 name = "umlscope"
 version = "1.0.0"
 edition = "2021"
-description = "Scan a source tree (C++ today, Java next) and render an interactive UML class diagram"
+description = "UML class diagrams from C++, Java and Python source code"
 license = "MIT"
+repository = "https://github.com/MohamedAtta22/umlscope"
 
 [dependencies]
 resvg = "0.45"
