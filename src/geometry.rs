@@ -148,11 +148,91 @@ pub fn edges(d: &Diagram, l: &Layout) -> Vec<EdgeGeom> {
         out.push(EdgeGeom {
             rel: ri,
             path: Path::Line { a: (x1, y1), b: (x2, y2) },
-            // label near the target end
-            label: (x2 - ux * 30.0 - uy * 10.0, y2 - uy * 30.0 + ux * 10.0),
+            // placed below, once every line is known
+            label: (x2, y2),
         });
     }
+    place_labels(d, l, &mut out);
     out
+}
+
+/// Area a label covers: (left, top, right, bottom).
+type Rect = (f64, f64, f64, f64);
+
+/// Estimated box of a label whose SVG anchor is `at` (middle of the text baseline).
+fn label_rect(at: Pt, text: &str) -> Rect {
+    let half = text.chars().count() as f64 * 3.0 + 2.0; // 10px monospace
+    (at.0 - half, at.1 - 9.5, at.0 + half, at.1 + 2.5)
+}
+
+fn overlap(a: Rect, b: Rect) -> f64 {
+    (a.2.min(b.2) - a.0.max(b.0)).max(0.0) * (a.3.min(b.3) - a.1.max(b.1)).max(0.0)
+}
+
+/// Whether the segment a-b passes through the box (Liang-Barsky clipping).
+fn crosses(a: Pt, b: Pt, r: Rect) -> bool {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let (mut t0, mut t1) = (0.0f64, 1.0f64);
+    for (p, q) in [(-dx, a.0 - r.0), (dx, r.2 - a.0), (-dy, a.1 - r.1), (dy, r.3 - a.1)] {
+        if p.abs() < 1e-9 {
+            if q < 0.0 {
+                return false;
+            }
+        } else if p < 0.0 {
+            t0 = t0.max(q / p);
+        } else {
+            t1 = t1.min(q / p);
+        }
+    }
+    t0 <= t1
+}
+
+/// Puts each label beside its line, preferably near the target, where it covers
+/// no earlier label and no class box.
+fn place_labels(d: &Diagram, l: &Layout, edges: &mut [EdgeGeom]) {
+    let boxes: Vec<Rect> = l.nodes.iter().map(|n| (n.x, n.y, n.x + n.w, n.y + n.h)).collect();
+    let mut taken: Vec<Rect> = Vec::new();
+    let lines: Vec<(Pt, Pt)> = edges.iter().map(|e| (e.path.start(), e.path.end())).collect();
+    for e in edges.iter_mut() {
+        let text = edge_label(&d.relations[e.rel]);
+        if text.is_empty() {
+            continue;
+        }
+        let Path::Line { a, b } = e.path else {
+            taken.push(label_rect(e.label, &text));
+            continue;
+        };
+        let (ux, uy) = unit(a, b);
+        let len = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
+        let r = label_rect((0.0, 0.0), &text);
+        let (half_w, half_h) = ((r.2 - r.0) / 2.0, (r.3 - r.1) / 2.0);
+        // distance from the line that keeps the whole box clear of it
+        let clear = half_w * uy.abs() + half_h * ux.abs() + 3.0;
+
+        let mut best: Option<(f64, Pt)> = None;
+        'search: for back in [30.0, 46.0, 62.0, 78.0, len * 0.5, len * 0.65, len * 0.8] {
+            let back = f64::min(back, len);
+            for side in [1.0, -1.0] {
+                let cx = b.0 - ux * back - uy * clear * side;
+                let cy = b.1 - uy * back + ux * clear * side;
+                let at = (cx, cy + 3.5);
+                let rect = label_rect(at, &text);
+                let mut cost: f64 = taken.iter().chain(&boxes).map(|&o| overlap(rect, o)).sum();
+                // crossing a line is less bad than covering text
+                cost += 20.0 * lines.iter().filter(|(p, q)| crosses(*p, *q, rect)).count() as f64;
+                if best.map_or(true, |(c, _)| cost < c) {
+                    best = Some((cost, at));
+                }
+                if cost == 0.0 {
+                    break 'search;
+                }
+            }
+        }
+        if let Some((_, at)) = best {
+            e.label = at;
+            taken.push(label_rect(at, &text));
+        }
+    }
 }
 
 /// Text shown next to an edge (member name and multiplicity), may be empty.
@@ -274,6 +354,22 @@ mod tests {
         }
         assert_eq!(paths[1].points(8).len(), 9);
         assert!(near(paths[1].points(8)[8], paths[1].end()));
+    }
+
+    #[test]
+    fn labels_of_parallel_edges_do_not_overlap() {
+        let d = crate::analyze::build(CppParser.parse(
+            "class Canvas {}; class Window { Canvas canvas_; Canvas* mirror_; Canvas& other_; };",
+            "t.hpp",
+        ));
+        let l = crate::layout::layout(&d);
+        let rects: Vec<Rect> = edges(&d, &l).iter().map(|g| label_rect(g.label, &edge_label(&d.relations[g.rel]))).collect();
+        assert_eq!(rects.len(), 3);
+        for (i, &a) in rects.iter().enumerate() {
+            for &b in &rects[i + 1..] {
+                assert_eq!(overlap(a, b), 0.0, "{rects:?}");
+            }
+        }
     }
 
     #[test]
